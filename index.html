@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教室入退出管理システム</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- jsQR Library for QR Scanning -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <!-- QRCode.js for QR Generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .room-badge-waiwai { background-color: #fbbf24; color: #78350f; }
+        .room-badge-base { background-color: #34d399; color: #064e3b; }
+        .room-badge-lesson { background-color: #60a5fa; color: #1e3a8a; }
+        .room-badge-out { background-color: #f3f4f6; color: #9ca3af; border: 1px solid #e5e7eb; }
+
+        /* Toast Notification */
+        #toast-container {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+        .toast {
+            background: white;
+            border-left: 4px solid #3b82f6;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            min-width: 300px;
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Print Styles */
+        @media print {
+            body { 
+                background-color: white; 
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            /* Reset layout for print to avoid blank pages or cut-off content */
+            #app {
+                display: block !important;
+                height: auto !important;
+                overflow: visible !important;
+                min-height: 0 !important;
+            }
+            main {
+                display: block !important;
+                height: auto !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            header, footer, #header-actions, .no-print { display: none !important; }
+            #content-area { max-width: 100% !important; padding: 0 !important; margin: 0 !important; width: 100% !important; }
+            .print-break-inside-avoid { break-inside: avoid; }
+            .shadow-md, .shadow-lg, .shadow-xl { box-shadow: none !important; border: 1px solid #ddd; }
+            
+            /* Print Selection Logic */
+            .print-excluded { display: none !important; }
+            .print-checkbox-container { display: none !important; }
+        }
+
+        /* Screen Styles for Excluded Items */
+        .print-excluded-screen {
+            opacity: 0.4;
+            background-color: #f9fafb;
+            border-style: dashed !important;
+        }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <div id="app" class="min-h-screen flex flex-col">
+        <!-- Header -->
+        <header class="bg-white shadow-sm sticky top-0 z-10">
+            <div class="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="school" class="text-blue-600 w-8 h-8"></i>
+                    <h1 class="text-xl font-bold text-gray-800">キッズ入退出管理</h1>
+                </div>
+                <div id="header-actions">
+                    <!-- Dynamic Buttons will be injected here -->
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-grow p-4">
+            <div id="content-area" class="max-w-5xl mx-auto">
+                <!-- Views will be injected here -->
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="bg-gray-100 text-center py-4 text-sm text-gray-500">
+            &copy; 2024 キッズ入退出管理システム
+        </footer>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-container"></div>
+
+    <!-- Modals -->
+    <!-- Room Selection Modal -->
+    <div id="room-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-40 no-print">
+        <div class="bg-white rounded-lg p-6 w-full max-w-sm m-4 shadow-xl fade-in">
+            <h3 class="text-lg font-bold mb-4">入室先を選択してください</h3>
+            <div class="grid gap-3">
+                <button onclick="selectRoom('waiwai')" class="p-4 rounded-lg bg-yellow-100 hover:bg-yellow-200 text-yellow-800 font-bold flex items-center gap-3 transition">
+                    <i data-lucide="sun"></i> わいわい広場
+                </button>
+                <button onclick="selectRoom('base')" class="p-4 rounded-lg bg-green-100 hover:bg-green-200 text-green-800 font-bold flex items-center gap-3 transition">
+                    <i data-lucide="home"></i> 放課後ベース
+                </button>
+                <button onclick="selectRoom('lesson')" class="p-4 rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-800 font-bold flex items-center gap-3 transition">
+                    <i data-lucide="book-open"></i> 習い事
+                </button>
+            </div>
+            <button onclick="closeModal('room-modal')" class="mt-4 w-full py-2 text-gray-500 hover:text-gray-700">キャンセル</button>
+        </div>
+    </div>
+
+    <!-- QR Scan Simulation Modal -->
+    <div id="qr-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-40 no-print">
+        <div class="bg-white rounded-lg p-6 w-full max-w-sm m-4 shadow-xl fade-in text-center relative">
+            <button onclick="closeModal('qr-modal')" class="absolute top-2 right-2 p-2 text-gray-400 hover:text-gray-600">
+                <i data-lucide="x"></i>
+            </button>
+
+            <h3 class="text-lg font-bold mb-4">QRコードスキャン</h3>
+
+            <!-- Camera View -->
+            <div class="relative bg-black rounded-lg overflow-hidden w-full aspect-[4/3] mb-4 flex items-center justify-center">
+                <video id="qr-video" playsinline muted class="w-full h-full object-cover"></video>
+                <div id="camera-loading" class="absolute inset-0 flex items-center justify-center text-white text-sm">
+                    <span class="bg-black bg-opacity-50 px-3 py-1 rounded">カメラを起動中...</span>
+                </div>
+                <div id="scan-guide" class="absolute inset-0 border-2 border-blue-400 opacity-50 m-8 rounded pointer-events-none hidden"></div>
+                <canvas id="qr-canvas" class="hidden"></canvas>
+            </div>
+            
+            <p class="text-xs text-gray-500 mb-2">QRコードを枠内にかざすか、IDを入力してください</p>
+            
+            <div class="border-t pt-4">
+                <input type="text" id="qr-input" placeholder="ID手動入力 (例: 1001)" class="w-full border p-2 rounded mb-3 text-center text-lg">
+                <div class="flex gap-2">
+                    <button onclick="processQR()" class="flex-1 bg-blue-600 text-white py-2 rounded hover:bg-blue-700 font-bold">手動で実行</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Note Detail Modal (Admin) -->
+    <div id="note-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-40 no-print">
+        <div class="bg-white rounded-lg p-6 w-full max-w-sm m-4 shadow-xl fade-in">
+            <h3 class="text-lg font-bold mb-2 flex items-center gap-2">
+                <i data-lucide="sticky-note" class="text-yellow-500"></i> 本日の予定・備考
+            </h3>
+            <div id="note-content" class="bg-yellow-50 p-4 rounded-lg text-gray-700 mb-4 whitespace-pre-wrap"></div>
+            <button onclick="closeModal('note-modal')" class="w-full py-2 bg-gray-100 rounded hover:bg-gray-200">閉じる</button>
+        </div>
+    </div>
+
+    <!-- Personal QR Display Modal (Parent) -->
+    <div id="personal-qr-modal" class="fixed inset-0 bg-black bg-opacity-80 hidden flex items-center justify-center z-50 no-print">
+        <div class="bg-white rounded-xl p-8 w-full max-w-sm m-4 shadow-2xl fade-in text-center relative">
+            <button onclick="closeModal('personal-qr-modal')" class="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-600">
+                <i data-lucide="x" class="w-6 h-6"></i>
+            </button>
+            <h3 class="text-xl font-bold mb-6 text-gray-800">入室用QRコード</h3>
+            
+            <div id="personal-qr-target" class="flex justify-center mb-6"></div>
+            
+            <div class="bg-gray-100 rounded-lg p-4 mb-4">
+                <div class="text-sm text-gray-500 mb-1">児童ID</div>
+                <div id="personal-qr-id" class="text-2xl font-bold tracking-widest text-gray-800 font-mono"></div>
+                <div id="personal-qr-name" class="text-lg font-bold text-gray-700 mt-2"></div>
+            </div>
+            
+            <p class="text-sm text-gray-500">
+                教室の端末にかざして入退出してください
+            </p>
+        </div>
+    </div>
+
+    <!-- School Settings Modal (Admin) -->
+    <div id="settings-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-50 no-print">
+        <div class="bg-white rounded-lg p-6 w-full max-w-sm m-4 shadow-xl fade-in">
+            <h3 class="text-lg font-bold mb-4 flex items-center gap-2">
+                <i data-lucide="settings" class="text-gray-600"></i> 学校設定の変更
+            </h3>
+            <form id="settings-form" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">学校名</label>
+                    <input type="text" name="editSchoolName" id="editSchoolName" required class="w-full border border-gray-300 rounded-lg p-2">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">学校ID</label>
+                    <input type="text" name="editSchoolId" id="editSchoolId" required pattern="^[a-zA-Z0-9-_]+$" class="w-full border border-gray-300 rounded-lg p-2">
+                    <p class="text-xs text-blue-600 mt-1">※IDを変更した場合、登録済みの児童データは新しいIDに自動で引き継がれます。<br>保護者の方へ新しいIDをお伝えください。</p>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">パスワード</label>
+                    <input type="text" name="editPassword" id="editPassword" required minlength="4" class="w-full border border-gray-300 rounded-lg p-2">
+                </div>
+                <div class="flex gap-3 pt-2">
+                    <button type="button" onclick="closeModal('settings-modal')" class="flex-1 py-2 bg-gray-100 rounded hover:bg-gray-200 text-sm">キャンセル</button>
+                    <!-- Type changed to button to prevent implicit submit issues, calls function directly -->
+                    <button type="button" onclick="saveSchoolSettings()" class="flex-1 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 font-bold text-sm">保存する</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // --- State Management ---
+        const ROOMS = {
+            out: { label: '未入室', class: 'bg-gray-100 text-gray-400 border border-gray-200', icon: 'minus', desc: '現在は教室にいません' },
+            waiwai: { label: 'わいわい広場', class: 'room-badge-waiwai', icon: 'sun', desc: '元気に活動中です' },
+            base: { label: '放課後ベース', class: 'room-badge-base', icon: 'home', desc: 'リラックスして過ごしています' },
+            lesson: { label: '習い事', class: 'room-badge-lesson', icon: 'book-open', desc: '集中して学習中です' }
+        };
+
+        const RETURN_TIMES = {
+            early: { label: '早帰り', icon: 'sunset' },
+            pm4: { label: '16時帰り', icon: 'clock' },
+            regular: { label: '定時帰り', icon: 'moon' }
+        };
+
+        // --- Data Persistence ---
+        let schools = JSON.parse(localStorage.getItem('schools')) || {
+            'demo': { name: 'デモ放課後クラブ', password: 'demo' }
+        };
+
+        let students = JSON.parse(localStorage.getItem('students')) || [
+            { id: '1001', schoolId: 'demo', name: '山田 太郎', grade: '3年生', class: '1組', contact: '090-1111-2222', status: 'out', lastAction: null, todaysPlan: null },
+            { id: '1002', schoolId: 'demo', name: '鈴木 花子', grade: '2年生', class: '3組', contact: '080-1234-5678', status: 'waiwai', lastAction: Date.now(), todaysPlan: { date: new Date().toDateString(), destination: 'waiwai', returnTime: 'regular', note: '' } },
+            { id: '1003', schoolId: 'demo', name: '佐藤 健太', grade: '5年生', class: '2組', contact: '090-3333-4444', status: 'lesson', lastAction: Date.now(), todaysPlan: null }
+        ];
+
+        students = students.map(s => {
+            if (!s.schoolId) s.schoolId = 'demo'; 
+            if (s.todaysPlan === undefined) s.todaysPlan = null;
+            return s;
+        });
+
+        // Current Session State
+        let currentAdminSchoolId = null;
+        let currentUserRole = null; // 'admin', 'parent'
+        let currentStudent = null;
+        let selectedStudentId = null;
+        let videoStream = null;
+        let isScanning = false;
+
+        // --- Core Functions ---
+
+        function saveStudents() {
+            localStorage.setItem('students', JSON.stringify(students));
+            if (currentUserRole === 'admin') renderAdminDashboard();
+            else if (currentUserRole === 'parent' && currentStudent) renderParentDashboard();
+        }
+
+        function saveSchools() {
+            localStorage.setItem('schools', JSON.stringify(schools));
+        }
+
+        function showToast(message, subtext = '') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.innerHTML = `
+                <div class="bg-blue-100 p-2 rounded-full text-blue-600">
+                    <i data-lucide="send" width="20"></i>
+                </div>
+                <div>
+                    <div class="font-bold text-sm">${message}</div>
+                    ${subtext ? `<div class="text-xs text-gray-500">${subtext}</div>` : ''}
+                </div>
+            `;
+            container.appendChild(toast);
+            lucide.createIcons();
+            
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(100%)';
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+
+        // --- Navigation & View Rendering ---
+
+        function setView(viewName) {
+            const content = document.getElementById('content-area');
+            const headerActions = document.getElementById('header-actions');
+            
+            content.innerHTML = '';
+            headerActions.innerHTML = '';
+
+            if (viewName === 'home') {
+                currentUserRole = null;
+                currentAdminSchoolId = null;
+                currentStudent = null;
+                renderHome();
+            } else if (viewName === 'admin-auth') {
+                currentUserRole = null;
+                renderAdminAuth();
+                renderHeaderLogout();
+            } else if (viewName === 'admin') {
+                if (!currentAdminSchoolId) { setView('admin-auth'); return; }
+                currentUserRole = 'admin';
+                renderAdminDashboard();
+                renderHeaderLogout();
+            } else if (viewName === 'admin-qr-print') {
+                // QR Print View
+                if (!currentAdminSchoolId) { setView('admin-auth'); return; }
+                currentUserRole = 'admin';
+                renderQRPrintView();
+            } else if (viewName === 'parent-auth') {
+                currentUserRole = null;
+                renderParentAuth();
+                renderHeaderLogout();
+            } else if (viewName === 'parent-plan-entry') {
+                 if (!currentStudent) { setView('parent-auth'); return; }
+                 currentUserRole = 'parent';
+                 renderDailyPlanForm();
+                 renderHeaderLogout();
+            } else if (viewName === 'parent-dashboard') {
+                if (!currentStudent) { setView('parent-auth'); return; }
+                currentUserRole = 'parent';
+                renderParentDashboard();
+                renderHeaderLogout();
+            }
+            lucide.createIcons();
+        }
+
+        function renderHeaderLogout() {
+            const headerActions = document.getElementById('header-actions');
+            headerActions.innerHTML = `
+                <button onclick="setView('home')" class="text-gray-600 hover:text-gray-900 flex items-center gap-1 text-sm font-medium">
+                    <i data-lucide="log-out" width="16"></i> ログアウト
+                </button>
+            `;
+        }
+
+        // --- Views ---
+
+        function renderHome() {
+            const content = document.getElementById('content-area');
+            content.innerHTML = `
+                <div class="max-w-3xl mx-auto mt-6 text-center fade-in">
+                    <!-- Welcome Hero Section -->
+                    <div class="bg-gradient-to-br from-blue-50 via-white to-orange-50 rounded-3xl p-10 mb-10 shadow-lg border border-white relative overflow-hidden">
+                        <div class="absolute top-0 left-0 w-32 h-32 bg-yellow-200 rounded-full mix-blend-multiply filter blur-xl opacity-30 animate-pulse"></div>
+                        <div class="absolute bottom-0 right-0 w-32 h-32 bg-pink-200 rounded-full mix-blend-multiply filter blur-xl opacity-30 animate-pulse" style="animation-delay: 1s"></div>
+
+                        <div class="relative z-10">
+                            <div class="flex justify-center gap-6 mb-6 text-5xl">
+                                <span class="animate-bounce" style="animation-delay: 0s">☀️</span>
+                                <span class="animate-bounce" style="animation-delay: 0.2s">🏠</span>
+                                <span class="animate-bounce" style="animation-delay: 0.4s">📖</span>
+                            </div>
+                            
+                            <h1 class="text-3xl md:text-4xl font-bold text-indigo-900 mb-4 tracking-tight">
+                                キッズ入退出管理システム
+                            </h1>
+                            <p class="text-gray-600 mb-8 text-lg">
+                                みんなの居場所を、もっと便利に、もっと安心に。
+                            </p>
+                            
+                            <div class="flex flex-wrap justify-center gap-4">
+                                <div class="px-5 py-3 bg-yellow-100 text-yellow-800 rounded-2xl text-sm font-bold flex items-center gap-2 shadow-sm transform hover:scale-105 transition-transform cursor-default">
+                                    <div class="bg-white p-1 rounded-full"><i data-lucide="sun" width="16"></i></div>わいわい広場
+                                </div>
+                                <div class="px-5 py-3 bg-green-100 text-green-800 rounded-2xl text-sm font-bold flex items-center gap-2 shadow-sm transform hover:scale-105 transition-transform cursor-default">
+                                    <div class="bg-white p-1 rounded-full"><i data-lucide="home" width="16"></i></div>放課後ベース
+                                </div>
+                                <div class="px-5 py-3 bg-blue-100 text-blue-800 rounded-2xl text-sm font-bold flex items-center gap-2 shadow-sm transform hover:scale-105 transition-transform cursor-default">
+                                    <div class="bg-white p-1 rounded-full"><i data-lucide="book-open" width="16"></i></div>習い事
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <h2 class="text-xl font-bold mb-6 text-gray-600 flex items-center justify-center gap-3">
+                        <span class="block w-12 h-1 bg-gray-200 rounded-full"></span>
+                        どちらを利用しますか？
+                        <span class="block w-12 h-1 bg-gray-200 rounded-full"></span>
+                    </h2>
+
+                    <div class="grid md:grid-cols-2 gap-6 max-w-2xl mx-auto">
+                        <button onclick="setView('admin-auth')" class="bg-white p-8 rounded-3xl shadow-md hover:shadow-xl transition-all duration-300 border-b-4 border-indigo-500 hover:-translate-y-1 group relative overflow-hidden text-left">
+                            <div class="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity transform group-hover:rotate-12">
+                                <i data-lucide="shield" class="w-32 h-32 text-indigo-600"></i>
+                            </div>
+                            <div class="relative z-10 flex flex-col items-center">
+                                <div class="bg-indigo-100 w-20 h-20 rounded-full flex items-center justify-center mb-4 text-indigo-600 shadow-inner">
+                                    <i data-lucide="shield-check" class="w-10 h-10"></i>
+                                </div>
+                                <div class="font-bold text-xl text-gray-800 mb-2">管理者・スタッフ</div>
+                                <div class="text-sm text-gray-500 text-center">入退出の操作・管理画面へ<br>ログインはこちら</div>
+                            </div>
+                        </button>
+                        
+                        <button onclick="setView('parent-auth')" class="bg-white p-8 rounded-3xl shadow-md hover:shadow-xl transition-all duration-300 border-b-4 border-green-500 hover:-translate-y-1 group relative overflow-hidden text-left">
+                            <div class="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity transform group-hover:-rotate-12">
+                                <i data-lucide="users" class="w-32 h-32 text-green-600"></i>
+                            </div>
+                            <div class="relative z-10 flex flex-col items-center">
+                                <div class="bg-green-100 w-20 h-20 rounded-full flex items-center justify-center mb-4 text-green-600 shadow-inner">
+                                    <i data-lucide="smile" class="w-10 h-10"></i>
+                                </div>
+                                <div class="font-bold text-xl text-gray-800 mb-2">保護者の方</div>
+                                <div class="text-sm text-gray-500 text-center">お子様の状況確認<br>新規登録はこちら</div>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // ... (Render Auth views omitted for brevity, logic remains the same) ...
+        function renderAdminAuth() {
+            const content = document.getElementById('content-area');
+            content.innerHTML = `
+                <div class="max-w-4xl mx-auto fade-in grid md:grid-cols-2 gap-8">
+                    <div class="bg-white rounded-xl shadow-md p-8 border-t-4 border-indigo-500">
+                        <h2 class="text-xl font-bold mb-4 flex items-center gap-2"><i data-lucide="shield-check" class="text-indigo-600"></i> 管理者ログイン</h2>
+                        <form onsubmit="handleSchoolLogin(event)" class="space-y-4">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">学校ID</label><input type="text" name="schoolId" required class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: demo"></div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">パスワード</label><input type="password" name="password" required class="w-full border border-gray-300 rounded-lg p-2"></div>
+                            <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-lg hover:bg-indigo-700 transition shadow">ログイン</button>
+                        </form>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-md p-8 border-t-4 border-gray-500">
+                        <h2 class="text-xl font-bold mb-4 flex items-center gap-2"><i data-lucide="building-2" class="text-gray-600"></i> 学校登録</h2>
+                        <form onsubmit="handleSchoolRegistration(event)" class="space-y-4">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">学校名</label><input type="text" name="schoolName" required class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: ○○放課後クラブ"></div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">希望ID</label><input type="text" name="customSchoolId" required pattern="^[a-zA-Z0-9-_]+$" class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: school01"></div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">パスワード</label><input type="password" name="password" required minlength="4" class="w-full border border-gray-300 rounded-lg p-2"></div>
+                            <button type="submit" class="w-full bg-gray-600 text-white font-bold py-3 rounded-lg hover:bg-gray-700 transition shadow">登録してログイン</button>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderParentAuth() {
+            const content = document.getElementById('content-area');
+            content.innerHTML = `
+                <div class="max-w-4xl mx-auto fade-in grid md:grid-cols-2 gap-8">
+                    <div class="bg-white rounded-xl shadow-md p-8 border-t-4 border-blue-500">
+                        <h2 class="text-xl font-bold mb-4 flex items-center gap-2"><i data-lucide="log-in" class="text-blue-600"></i> 状況確認・ログイン</h2>
+                        <form onsubmit="handleParentLogin(event)" class="space-y-4">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">学校名</label><input type="text" name="schoolNameInput" required class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: デモ、○○小学校"></div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div><label class="block text-sm font-medium text-gray-700 mb-1">学年</label><select name="loginGrade" class="w-full border border-gray-300 rounded-lg p-2"><option>1年生</option><option>2年生</option><option>3年生</option><option>4年生</option><option>5年生</option><option>6年生</option></select></div>
+                                <div><label class="block text-sm font-medium text-gray-700 mb-1">クラス</label><select name="loginClass" class="w-full border border-gray-300 rounded-lg p-2"><option>1組</option><option>2組</option><option>3組</option><option>4組</option><option>5組</option><option>6組</option></select></div>
+                            </div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">児童のお名前</label><input type="text" name="loginName" required class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: 山田 太郎"></div>
+                            <button type="submit" class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition shadow">確認する</button>
+                        </form>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-md p-8 border-t-4 border-green-500">
+                        <h2 class="text-xl font-bold mb-4 flex items-center gap-2"><i data-lucide="user-plus" class="text-green-600"></i> 新規利用登録</h2>
+                        <form onsubmit="handleRegistration(event)" class="space-y-4">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">登録する学校名</label><input type="text" name="schoolNameRegisterInput" required class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: デモ、○○小学校"></div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">児童のお名前</label><input type="text" name="name" required class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: 山田 太郎"></div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div><label class="block text-sm font-medium text-gray-700 mb-1">学年</label><select name="grade" class="w-full border border-gray-300 rounded-lg p-2"><option>1年生</option><option>2年生</option><option>3年生</option><option>4年生</option><option>5年生</option><option>6年生</option></select></div>
+                                <div><label class="block text-sm font-medium text-gray-700 mb-1">クラス</label><select name="class" class="w-full border border-gray-300 rounded-lg p-2"><option>1組</option><option>2組</option><option>3組</option><option>4組</option><option>5組</option><option>6組</option></select></div>
+                            </div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-1">緊急連絡先</label><input type="tel" name="contact" required maxlength="13" oninput="formatPhoneNumber(this)" class="w-full border border-gray-300 rounded-lg p-2" placeholder="例: 090-1234-5678"></div>
+                            <button type="submit" class="w-full bg-green-600 text-white font-bold py-3 rounded-lg hover:bg-green-700 transition shadow">登録する</button>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+        
+        // ... (Daily Plan form omitted for brevity) ...
+        function renderDailyPlanForm() {
+            const content = document.getElementById('content-area');
+            const today = new Date().toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' });
+
+            content.innerHTML = `
+                <div class="max-w-lg mx-auto bg-white rounded-xl shadow-lg p-8 fade-in border-t-4 border-orange-400">
+                    <div class="text-center mb-6">
+                        <div class="inline-block bg-orange-100 text-orange-800 px-3 py-1 rounded-full text-sm font-bold mb-2">
+                            ${today}
+                        </div>
+                        <h2 class="text-2xl font-bold text-gray-800">本日の予定を教えてください</h2>
+                        <p class="text-gray-500 text-sm mt-1">
+                            ${currentStudent.name} さんの今日の動きを登録します。
+                        </p>
+                    </div>
+
+                    <form onsubmit="handlePlanSubmit(event)" class="space-y-6">
+                        
+                        <!-- 1. Destination -->
+                        <div>
+                            <label class="block text-base font-bold text-gray-700 mb-3 flex items-center gap-2">
+                                <span class="bg-gray-800 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs">1</span>
+                                一番最初はどこに行きますか？
+                            </label>
+                            <div class="grid grid-cols-1 gap-3">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="destination" value="waiwai" class="peer sr-only">
+                                    <div class="p-4 rounded-lg border-2 border-gray-200 peer-checked:border-yellow-400 peer-checked:bg-yellow-50 hover:bg-gray-50 transition flex items-center gap-3">
+                                        <div class="bg-yellow-100 p-2 rounded-full text-yellow-700"><i data-lucide="sun"></i></div>
+                                        <span class="font-bold text-gray-700">わいわい広場</span>
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="destination" value="base" class="peer sr-only">
+                                    <div class="p-4 rounded-lg border-2 border-gray-200 peer-checked:border-green-400 peer-checked:bg-green-50 hover:bg-gray-50 transition flex items-center gap-3">
+                                        <div class="bg-green-100 p-2 rounded-full text-green-700"><i data-lucide="home"></i></div>
+                                        <span class="font-bold text-gray-700">放課後ベース</span>
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="destination" value="lesson" class="peer sr-only">
+                                    <div class="p-4 rounded-lg border-2 border-gray-200 peer-checked:border-blue-400 peer-checked:bg-blue-50 hover:bg-gray-50 transition flex items-center gap-3">
+                                        <div class="bg-blue-100 p-2 rounded-full text-blue-700"><i data-lucide="book-open"></i></div>
+                                        <span class="font-bold text-gray-700">習い事</span>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- 2. Return Time -->
+                        <div>
+                            <label class="block text-base font-bold text-gray-700 mb-3 flex items-center gap-2">
+                                <span class="bg-gray-800 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs">2</span>
+                                何時に帰りますか？
+                            </label>
+                            <div class="grid grid-cols-3 gap-2">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="returnTime" value="early" class="peer sr-only">
+                                    <div class="py-3 px-2 rounded-lg border-2 border-gray-200 peer-checked:border-orange-400 peer-checked:bg-orange-50 hover:bg-gray-50 transition text-center">
+                                        <i data-lucide="sunset" class="mx-auto mb-1 text-orange-500"></i>
+                                        <div class="text-sm font-bold text-gray-700">早帰り</div>
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="returnTime" value="pm4" class="peer sr-only">
+                                    <div class="py-3 px-2 rounded-lg border-2 border-gray-200 peer-checked:border-orange-400 peer-checked:bg-orange-50 hover:bg-gray-50 transition text-center">
+                                        <i data-lucide="clock" class="mx-auto mb-1 text-orange-500"></i>
+                                        <div class="text-sm font-bold text-gray-700">16時帰り</div>
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="returnTime" value="regular" class="peer sr-only">
+                                    <div class="py-3 px-2 rounded-lg border-2 border-gray-200 peer-checked:border-orange-400 peer-checked:bg-orange-50 hover:bg-gray-50 transition text-center">
+                                        <i data-lucide="moon" class="mx-auto mb-1 text-orange-500"></i>
+                                        <div class="text-sm font-bold text-gray-700">定時帰り</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- 3. Notes -->
+                        <div>
+                            <label class="block text-base font-bold text-gray-700 mb-2 flex items-center gap-2">
+                                <span class="bg-gray-800 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs">3</span>
+                                備考（自由記述）
+                            </label>
+                            <textarea name="note" rows="2" class="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-orange-500 focus:outline-none" placeholder="例: 17時に母がお迎えに行きます"></textarea>
+                        </div>
+
+                        <div class="pt-2">
+                            <button type="submit" class="w-full bg-orange-500 text-white font-bold py-4 rounded-xl hover:bg-orange-600 transition shadow-lg flex items-center justify-center gap-2">
+                                <span>この内容で登録して開始</span>
+                                <i data-lucide="arrow-right"></i>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            `;
+        }
+
+        function renderParentDashboard() {
+            const content = document.getElementById('content-area');
+            if (!currentStudent) return;
+            
+            const schoolName = schools[currentStudent.schoolId] ? schools[currentStudent.schoolId].name : '不明な学校';
+            const room = ROOMS[currentStudent.status];
+            const lastActionTime = currentStudent.lastAction 
+                ? new Date(currentStudent.lastAction).toLocaleTimeString('ja-JP', {hour: '2-digit', minute:'2-digit'}) 
+                : '--:--';
+
+            // Plan Info
+            const plan = currentStudent.todaysPlan;
+            const hasPlan = plan && plan.date === new Date().toDateString();
+            const planReturn = hasPlan ? RETURN_TIMES[plan.returnTime].label : '未設定';
+            const planNote = hasPlan && plan.note ? plan.note : 'なし';
+
+            content.innerHTML = `
+                <div class="max-w-2xl mx-auto fade-in space-y-6">
+                    <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                        <!-- Header -->
+                        <div class="bg-gray-800 text-white p-6 flex justify-between items-center">
+                            <div>
+                                <div class="text-sm opacity-75 mb-1">${schoolName}</div>
+                                <h2 class="text-2xl font-bold">${currentStudent.name} さんの状況</h2>
+                            </div>
+                            <div class="bg-white/10 p-2 rounded-full">
+                                <i data-lucide="user" class="w-8 h-8"></i>
+                            </div>
+                        </div>
+
+                        <!-- Main Status -->
+                        <div class="p-8 text-center relative">
+                            <!-- QR Button -->
+                            <button onclick="openPersonalQRModal()" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 flex flex-col items-center gap-1 group">
+                                <div class="bg-gray-100 p-2 rounded-full group-hover:bg-gray-200 transition">
+                                    <i data-lucide="qr-code" class="w-6 h-6"></i>
+                                </div>
+                                <span class="text-[10px] font-bold">入室用QR</span>
+                            </button>
+
+                            <div class="inline-flex items-center justify-center p-6 rounded-full mb-6 ${room.class} bg-opacity-20">
+                                <div class="${room.class} rounded-full p-4 text-white">
+                                    <i data-lucide="${room.icon}" class="w-16 h-16"></i>
+                                </div>
+                            </div>
+                            
+                            <h3 class="text-3xl font-bold text-gray-800 mb-2">${room.label}</h3>
+                            <p class="text-gray-500 mb-6">${room.desc}</p>
+                            
+                            <div class="inline-block bg-gray-100 px-6 py-2 rounded-full text-gray-600 font-medium">
+                                <i data-lucide="clock" class="inline w-4 h-4 mr-1"></i>
+                                最終更新: ${lastActionTime}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Todays Plan Card -->
+                    <div class="bg-white rounded-xl shadow-md p-6 border-l-4 border-orange-400">
+                        <h3 class="font-bold text-gray-800 mb-4 flex items-center gap-2">
+                            <i data-lucide="calendar" class="text-orange-500"></i>
+                            本日の予定
+                        </h3>
+                        <div class="grid grid-cols-2 gap-4 text-sm mb-3">
+                            <div class="bg-gray-50 p-3 rounded">
+                                <span class="block text-gray-400 text-xs mb-1">帰宅時間</span>
+                                <span class="font-bold text-gray-800">${planReturn}</span>
+                            </div>
+                             <div class="bg-gray-50 p-3 rounded">
+                                <span class="block text-gray-400 text-xs mb-1">最初の予定</span>
+                                <span class="font-bold text-gray-800">${hasPlan ? ROOMS[plan.destination].label : '未設定'}</span>
+                            </div>
+                        </div>
+                        ${planNote !== 'なし' ? `
+                        <div class="bg-yellow-50 p-3 rounded text-sm text-gray-700">
+                            <span class="font-bold text-yellow-700 block text-xs mb-1">備考:</span>
+                            ${planNote}
+                        </div>
+                        ` : ''}
+                    </div>
+
+                    <div class="text-center mt-6">
+                        <button onclick="setView('parent-auth')" class="text-gray-500 hover:text-gray-700 underline text-sm">
+                            保護者メニュートップへ戻る
+                        </button>
+                    </div>
+                </div>
+            `;
+            // Ensure icons are rendered after dashboard update
+            lucide.createIcons();
+        }
+
+        // --- NEW: QR Print View ---
+        function renderQRPrintView() {
+            const content = document.getElementById('content-area');
+            const schoolStudents = students.filter(s => s.schoolId === currentAdminSchoolId);
+            const schoolName = schools[currentAdminSchoolId].name;
+
+            // Generate HTML structure first
+            content.innerHTML = `
+                <div class="fade-in">
+                    <!-- Control Bar (Hidden on Print) -->
+                    <div class="bg-white p-4 rounded-lg shadow mb-6 no-print">
+                        <div class="flex flex-col md:flex-row justify-between items-center gap-4">
+                            <div>
+                                <h2 class="text-xl font-bold text-gray-800">QRコード一覧印刷</h2>
+                                <p class="text-sm text-gray-500">印刷したい児童にチェックを入れてください</p>
+                            </div>
+                            
+                            <div class="flex items-center gap-2">
+                                <button onclick="toggleAllPrint(true)" class="text-xs bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded">全選択</button>
+                                <button onclick="toggleAllPrint(false)" class="text-xs bg-gray-100 hover:bg-gray-200 px-3 py-1 rounded">全解除</button>
+                            </div>
+
+                            <div class="flex gap-3">
+                                <button onclick="setView('admin')" class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg transition">
+                                    戻る
+                                </button>
+                                <button type="button" onclick="window.print()" class="px-6 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 shadow flex items-center gap-2">
+                                    <i data-lucide="printer"></i> 印刷する
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Print Layout -->
+                    <div class="print-container bg-white p-8 min-h-screen">
+                        <h1 class="text-2xl font-bold text-center mb-8 pb-4 border-b border-gray-300 hidden print:block">
+                            ${schoolName} 入室用QRコード一覧
+                        </h1>
+                        
+                        <div class="grid grid-cols-2 md:grid-cols-3 gap-6" id="qr-grid">
+                            ${schoolStudents.map(student => `
+                                <div id="card-${student.id}" class="relative border-2 border-gray-200 rounded-xl p-4 flex flex-col items-center justify-center text-center print-break-inside-avoid page-break-inside-avoid transition-all duration-200">
+                                    <!-- Checkbox (Hidden on Print) -->
+                                    <div class="print-checkbox-container absolute top-2 right-2">
+                                        <input type="checkbox" checked 
+                                            onchange="togglePrintItem('${student.id}', this.checked)"
+                                            class="w-5 h-5 text-blue-600 rounded focus:ring-blue-500 cursor-pointer">
+                                    </div>
+
+                                    <h3 class="font-bold text-lg mb-1">${student.name}</h3>
+                                    <p class="text-sm text-gray-500 mb-3">${student.grade} ${student.class}</p>
+                                    
+                                    <div id="qr-${student.id}" class="bg-white p-2"></div>
+                                    
+                                    <div class="mt-2 font-mono text-xs text-gray-400 tracking-widest">${student.id}</div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            // ... (QR generation logic remains same)
+            setTimeout(() => {
+                schoolStudents.forEach(student => {
+                    const el = document.getElementById(`qr-${student.id}`);
+                    if (el) {
+                        el.innerHTML = ''; 
+                        new QRCode(el, {
+                            text: student.id,
+                            width: 100,
+                            height: 100,
+                            colorDark : "#000000",
+                            colorLight : "#ffffff",
+                            correctLevel : QRCode.CorrectLevel.H
+                        });
+                    }
+                });
+            }, 100);
+
+            // Re-render Header
+            const headerActions = document.getElementById('header-actions');
+            headerActions.innerHTML = `
+                <button onclick="setView('admin')" class="text-gray-600 hover:text-gray-900 flex items-center gap-1 text-sm font-medium no-print">
+                    <i data-lucide="arrow-left" width="16"></i> 戻る
+                </button>
+            `;
+            // Ensure icons are rendered
+            lucide.createIcons();
+        }
+
+        // --- Print Helpers ---
+        // Removed handlePrint function, using window.print() inline
+
+        function togglePrintItem(id, isChecked) {
+            const card = document.getElementById(`card-${id}`);
+            if (isChecked) {
+                card.classList.remove('print-excluded', 'print-excluded-screen');
+            } else {
+                card.classList.add('print-excluded', 'print-excluded-screen');
+            }
+        }
+
+        function toggleAllPrint(isChecked) {
+            const checkboxes = document.querySelectorAll('.print-checkbox-container input[type="checkbox"]');
+            checkboxes.forEach(cb => {
+                cb.checked = isChecked;
+                const card = cb.closest('[id^="card-"]');
+                const id = card.id.replace('card-', '');
+                togglePrintItem(id, isChecked);
+            });
+        }
+
+        function renderAdminDashboard() {
+            const content = document.getElementById('content-area');
+            const schoolInfo = schools[currentAdminSchoolId];
+            
+            const schoolStudents = students.filter(s => s.schoolId === currentAdminSchoolId);
+            
+            const stats = {
+                waiwai: schoolStudents.filter(s => s.status === 'waiwai').length,
+                base: schoolStudents.filter(s => s.status === 'base').length,
+                lesson: schoolStudents.filter(s => s.status === 'lesson').length,
+                total: schoolStudents.length
+            };
+
+            const studentListHtml = schoolStudents.map(student => {
+                const room = ROOMS[student.status];
+                const isOut = student.status === 'out';
+                const plan = student.todaysPlan;
+                const hasTodaysPlan = plan && plan.date === new Date().toDateString();
+                const returnLabel = hasTodaysPlan ? RETURN_TIMES[plan.returnTime].label : '-';
+                const hasNote = hasTodaysPlan && plan.note && plan.note.length > 0;
+                
+                return `
+                <div class="bg-white p-4 rounded-lg shadow border-l-4 ${isOut ? 'border-gray-200' : 'border-blue-500'} flex flex-col md:flex-row items-center justify-between gap-4">
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="font-bold text-lg">${student.name}</span>
+                            <span class="text-xs bg-gray-100 px-2 py-1 rounded text-gray-600">${student.grade} ${student.class}</span>
+                            <span class="text-xs bg-gray-100 px-2 py-1 rounded text-gray-500">ID: ${student.id}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3 text-sm text-gray-500 mb-2">
+                             <div class="flex items-center gap-1"><i data-lucide="contact" width="14"></i> ${student.contact}</div>
+                             ${hasTodaysPlan ? `
+                                <div class="flex items-center gap-1 bg-orange-50 px-2 py-0.5 rounded text-orange-800 text-xs font-bold border border-orange-100">
+                                    <i data-lucide="clock" width="12"></i> ${returnLabel}
+                                </div>
+                             ` : ''}
+                             ${hasNote ? `
+                                <button onclick="openNoteModal('${student.id}')" class="flex items-center gap-1 bg-yellow-100 px-2 py-0.5 rounded text-yellow-800 text-xs font-bold hover:bg-yellow-200 transition">
+                                    <i data-lucide="sticky-note" width="12"></i> 備考あり
+                                </button>
+                             ` : ''}
+                        </div>
+                        <div class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold ${room.class}">
+                            <i data-lucide="${room.icon}" width="12"></i> ${room.label}
+                        </div>
+                    </div>
+                    
+                    <div class="flex gap-2 w-full md:w-auto">
+                        ${!isOut ? `
+                            <button onclick="handleCheckOut('${student.id}')" class="flex-1 md:flex-none px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white text-sm rounded transition shadow">
+                                退出
+                            </button>
+                        ` : ''}
+                        <button onclick="openRoomModal('${student.id}')" class="flex-1 md:flex-none px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm rounded transition shadow flex items-center justify-center gap-2">
+                            ${isOut ? '入室' : '移動'}
+                        </button>
+                    </div>
+                </div>
+                `;
+            }).join('');
+
+            content.innerHTML = `
+                <div class="fade-in">
+                    <div class="mb-6 border-b pb-4 flex justify-between items-end">
+                        <div>
+                            <div class="text-sm text-gray-500">School ID: ${currentAdminSchoolId}</div>
+                            <div class="flex items-center gap-2">
+                                <h2 class="text-2xl font-bold text-indigo-900">${schoolInfo.name}</h2>
+                                <button onclick="openSettingsModal()" class="text-gray-400 hover:text-gray-600 transition p-1" title="設定変更">
+                                    <i data-lucide="settings" width="20"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="text-sm text-gray-500">
+                            ${new Date().toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}
+                        </div>
+                    </div>
+
+                    <!-- Dashboard Stats -->
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                        <div class="bg-white p-4 rounded-lg shadow text-center">
+                            <div class="text-gray-500 text-xs font-bold uppercase">全児童</div>
+                            <div class="text-2xl font-bold text-gray-800">${stats.total}</div>
+                        </div>
+                        <div class="bg-yellow-50 p-4 rounded-lg shadow text-center border border-yellow-100">
+                            <div class="text-yellow-800 text-xs font-bold uppercase">わいわい広場</div>
+                            <div class="text-2xl font-bold text-yellow-900">${stats.waiwai}</div>
+                        </div>
+                        <div class="bg-green-50 p-4 rounded-lg shadow text-center border border-green-100">
+                            <div class="text-green-800 text-xs font-bold uppercase">放課後ベース</div>
+                            <div class="text-2xl font-bold text-green-900">${stats.base}</div>
+                        </div>
+                        <div class="bg-blue-50 p-4 rounded-lg shadow text-center border border-blue-100">
+                            <div class="text-blue-800 text-xs font-bold uppercase">習い事</div>
+                            <div class="text-2xl font-bold text-blue-900">${stats.lesson}</div>
+                        </div>
+                    </div>
+
+                    <!-- Actions Bar -->
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-lg font-bold text-gray-700">児童一覧（${stats.total}名）</h2>
+                        <div class="flex gap-2">
+                            <button onclick="setView('admin-qr-print')" class="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg shadow-sm flex items-center gap-2 transition">
+                                <i data-lucide="printer"></i> QR印刷
+                            </button>
+                            <button onclick="openQRModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg shadow flex items-center gap-2 transition">
+                                <i data-lucide="qr-code"></i> QR入退出
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- List -->
+                    <div class="space-y-3">
+                        ${schoolStudents.length ? studentListHtml : '<div class="text-center py-10 text-gray-400">登録された児童がいません</div>'}
+                    </div>
+                </div>
+            `;
+            // Ensure icons are rendered after dashboard update
+            lucide.createIcons();
+        }
+
+        function formatPhoneNumber(input) {
+            let value = input.value.replace(/\D/g, '');
+            let formatted = '';
+            if (value.length > 0) {
+                if (value.length <= 3) { formatted = value; }
+                else if (value.length <= 7) { formatted = value.slice(0, 3) + '-' + value.slice(3); }
+                else { formatted = value.slice(0, 3) + '-' + value.slice(3, 7) + '-' + value.slice(7, 11); }
+            }
+            input.value = formatted;
+        }
+
+        // --- Logic Handlers (Login, Reg, Plan) ---
+        // (Existing logic handlers preserved)
+        
+        function handleSchoolRegistration(event) {
+            event.preventDefault();
+            const form = event.target;
+            const newId = form.customSchoolId.value.trim();
+            const name = form.schoolName.value.trim();
+            const password = form.password.value;
+            if (schools[newId]) { if (!confirm(`学校ID "${newId}" は既に登録されています。\n上書きして登録しますか？`)) { return; } }
+            schools[newId] = { name: name, password: password };
+            saveSchools();
+            alert(`登録完了！\n\n学校ID: ${newId}\nパスワード: ${password}\n\nこの情報はログイン時に必要になります。`);
+            currentAdminSchoolId = newId;
+            setView('admin');
+        }
+
+        function handleSchoolLogin(event) {
+            event.preventDefault();
+            const form = event.target;
+            const inputId = form.schoolId.value.trim();
+            const inputPass = form.password.value;
+            const school = schools[inputId];
+            if (!school) { alert('入力された学校IDは見つかりません。'); return; }
+            if (inputPass === school.password) { currentAdminSchoolId = inputId; setView('admin'); } else { alert('パスワードが間違っています。'); }
+        }
+
+        // --- NEW: Settings Logic ---
+        function openSettingsModal() {
+            const school = schools[currentAdminSchoolId];
+            document.getElementById('editSchoolName').value = school.name;
+            document.getElementById('editSchoolId').value = currentAdminSchoolId;
+            document.getElementById('editPassword').value = school.password;
+            document.getElementById('settings-modal').classList.remove('hidden');
+        }
+
+        function saveSchoolSettings() {
+            // No event argument, direct call from button
+            const form = document.getElementById('settings-form');
+            if (!form.reportValidity()) return;
+
+            const newName = document.getElementById('editSchoolName').value.trim();
+            const newId = document.getElementById('editSchoolId').value.trim();
+            const newPass = document.getElementById('editPassword').value;
+            const oldId = currentAdminSchoolId;
+
+            if (newId !== oldId && schools[newId]) {
+                alert(`学校ID "${newId}" は既に使用されています。別のIDを指定してください。`);
+                return;
+            }
+
+            // Message update
+            let confirmMsg = '設定を変更しますか？';
+            if (newId !== oldId) {
+                confirmMsg += '\n\n【重要】\nIDが変更されます。\n保護者の方へ新しい学校IDをお伝えください。\n(登録済みの児童データは自動的に新しいIDへ引き継がれます)';
+            }
+
+            if (confirm(confirmMsg)) {
+                // Update Logic
+                if (newId === oldId) {
+                    // Simple update (Name/Pass only)
+                    schools[oldId].name = newName;
+                    schools[oldId].password = newPass;
+                } else {
+                    // ID Change Migration
+                    // 1. Create new school entry
+                    schools[newId] = {
+                        name: newName,
+                        password: newPass
+                    };
+                    
+                    // 2. Update all associated students to new ID (MIGRATION)
+                    let count = 0;
+                    students.forEach(s => {
+                        if (s.schoolId === oldId) {
+                            s.schoolId = newId;
+                            count++;
+                        }
+                    });
+                    
+                    // 3. Delete old school entry
+                    delete schools[oldId];
+                    
+                    // 4. Update current session
+                    currentAdminSchoolId = newId;
+                }
+
+                saveSchools();
+                saveStudents(); // Save the updated student schoolIds
+                closeModal('settings-modal');
+                renderAdminDashboard(); // Refresh UI
+                alert('設定を保存しました。\n次回から新しいIDとパスワードでログインしてください。');
+            }
+        }
+
+        function handleRegistration(event) {
+            event.preventDefault();
+            const form = event.target;
+            const schoolNameInput = form.schoolNameRegisterInput.value.trim();
+            let targetSchoolId = null; let matchCount = 0;
+            for (const [id, school] of Object.entries(schools)) { if (school.name.includes(schoolNameInput)) { targetSchoolId = id; matchCount++; } }
+            if (matchCount === 0) { alert(`「${schoolNameInput}」を含む学校が見つかりませんでした。\n正しい学校名を入力してください。`); return; }
+            if (matchCount > 1) { alert(`「${schoolNameInput}」を含む学校が複数見つかりました。\nもう少し詳しく学校名を入力してください。`); return; }
+            if (!form.contact.value.match(/^\d{3}-\d{4}-\d{4}$/)) { alert('電話番号を正しい形式（090-1234-5678）で入力してください'); return; }
+            const newStudent = {
+                id: Math.floor(1000 + Math.random() * 9000).toString(),
+                schoolId: targetSchoolId,
+                name: form.name.value.trim(),
+                grade: form.grade.value,
+                class: form.class.value,
+                contact: form.contact.value,
+                status: 'out',
+                lastAction: null,
+                todaysPlan: null
+            };
+            students.push(newStudent);
+            saveStudents();
+            form.reset();
+            alert(`"${schools[targetSchoolId].name}" への登録が完了しました！\n\nID: ${newStudent.id}`);
+        }
+
+        function handleParentLogin(event) {
+            event.preventDefault();
+            const form = event.target;
+            const schoolNameInput = form.schoolNameInput.value.trim();
+            const grade = form.loginGrade.value;
+            const className = form.loginClass.value;
+            const name = form.loginName.value.trim();
+            let targetSchoolId = null;
+            let matchCount = 0;
+            for (const [id, school] of Object.entries(schools)) {
+                if (school.name.includes(schoolNameInput)) { targetSchoolId = id; matchCount++; }
+            }
+            if (matchCount === 0) { alert(`「${schoolNameInput}」を含む学校が見つかりませんでした。`); return; }
+            if (matchCount > 1) { alert(`「${schoolNameInput}」を含む学校が複数見つかりました。`); return; }
+            const student = students.find(s => s.schoolId === targetSchoolId && s.grade === grade && s.class === className && s.name === name);
+            if (student) {
+                currentStudent = student;
+                const todayStr = new Date().toDateString();
+                if (student.todaysPlan && student.todaysPlan.date === todayStr) { setView('parent-dashboard'); } else { setView('parent-plan-entry'); }
+            } else { alert(`児童が見つかりませんでした。入力情報をご確認ください。`); }
+        }
+
+        function handlePlanSubmit(event) {
+            event.preventDefault();
+            if (!currentStudent) return;
+            const form = event.target;
+            const destination = form.destination.value;
+            const returnTime = form.returnTime.value;
+            
+            // Manual validation because inputs are hidden (sr-only)
+            if (!destination) {
+                alert('一番最初はどこに行きますか？ を選択してください。');
+                return;
+            }
+            if (!returnTime) {
+                alert('何時に帰りますか？ を選択してください。');
+                return;
+            }
+
+            const note = form.note.value.trim();
+            currentStudent.todaysPlan = { date: new Date().toDateString(), destination: destination, returnTime: returnTime, note: note };
+            saveStudents();
+            showToast('本日の予定を登録しました', '行ってらっしゃい！');
+            setView('parent-dashboard');
+        }
+
+        // --- Other Modal Handlers ---
+
+        function openRoomModal(studentId) {
+            selectedStudentId = studentId;
+            document.getElementById('room-modal').classList.remove('hidden');
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).classList.add('hidden');
+            selectedStudentId = null;
+            if(modalId === 'qr-modal') {
+                document.getElementById('qr-input').value = '';
+                stopQRScanner();
+            }
+        }
+        
+        function openNoteModal(studentId) {
+            const student = students.find(s => s.id === studentId);
+            if (student && student.todaysPlan) {
+                document.getElementById('note-content').textContent = student.todaysPlan.note;
+                document.getElementById('note-modal').classList.remove('hidden');
+            }
+        }
+
+        // --- Personal QR Modal for Parents ---
+        function openPersonalQRModal() {
+            if (!currentStudent) return;
+            const container = document.getElementById('personal-qr-target');
+            const idDisplay = document.getElementById('personal-qr-id');
+            const nameDisplay = document.getElementById('personal-qr-name');
+            
+            container.innerHTML = ''; // Clear previous
+            idDisplay.textContent = currentStudent.id;
+            nameDisplay.textContent = currentStudent.name;
+            
+            new QRCode(container, {
+                text: currentStudent.id,
+                width: 180,
+                height: 180,
+                colorDark : "#000000",
+                colorLight : "#ffffff",
+                correctLevel : QRCode.CorrectLevel.H
+            });
+            
+            document.getElementById('personal-qr-modal').classList.remove('hidden');
+        }
+
+        function selectRoom(roomKey) {
+            if (!selectedStudentId) return;
+            updateStatus(selectedStudentId, roomKey);
+            closeModal('room-modal');
+        }
+
+        function handleCheckOut(studentId) {
+            if(confirm('退出処理を行いますか？')) {
+                updateStatus(studentId, 'out');
+            }
+        }
+
+        function updateStatus(studentId, newStatus) {
+            const student = students.find(s => s.id === studentId);
+            if (!student) return;
+
+            student.status = newStatus;
+            student.lastAction = Date.now();
+            saveStudents();
+
+            const roomLabel = ROOMS[newStatus].label;
+            const action = newStatus === 'out' ? '退出しました' : `${roomLabel}に入室しました`;
+            showToast('保護者に通知を送信しました', `To: ${student.contact} <br> ${student.name}さんが${action}`);
+        }
+
+        // --- QR Scanning ---
+
+        function openQRModal() {
+            document.getElementById('qr-modal').classList.remove('hidden');
+            document.getElementById('qr-input').focus();
+            startQRScanner();
+        }
+
+        async function startQRScanner() {
+            const video = document.getElementById('qr-video');
+            const canvasElement = document.getElementById('qr-canvas');
+            const canvas = canvasElement.getContext('2d');
+            const loadingMsg = document.getElementById('camera-loading');
+            const guide = document.getElementById('scan-guide');
+
+            loadingMsg.classList.remove('hidden');
+            guide.classList.add('hidden');
+            isScanning = true;
+
+            try {
+                videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+                video.srcObject = videoStream;
+                video.setAttribute("playsinline", true);
+                video.play();
+                requestAnimationFrame(tick);
+            } catch (err) {
+                console.error("Camera Error:", err);
+                loadingMsg.innerHTML = '<span class="text-red-400">カメラを使用できません<br>手動で入力してください</span>';
+                isScanning = false;
+            }
+
+            function tick() {
+                if (!isScanning) return;
+                if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                    loadingMsg.classList.add('hidden');
+                    guide.classList.remove('hidden');
+                    canvasElement.height = video.videoHeight;
+                    canvasElement.width = video.videoWidth;
+                    canvas.drawImage(video, 0, 0, canvasElement.width, canvasElement.height);
+                    const imageData = canvas.getImageData(0, 0, canvasElement.width, canvasElement.height);
+                    const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: "dontInvert" });
+                    if (code) { stopQRScanner(); processQR(code.data); return; }
+                }
+                requestAnimationFrame(tick);
+            }
+        }
+
+        function stopQRScanner() {
+            isScanning = false;
+            const video = document.getElementById('qr-video');
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+                videoStream = null;
+            }
+        }
+
+        function processQR(scannedId = null) {
+            const input = document.getElementById('qr-input');
+            const id = scannedId ? scannedId : input.value.trim();
+            const student = students.find(s => s.id === id && s.schoolId === currentAdminSchoolId);
+
+            if (!student) {
+                if (!scannedId) alert('この学校に該当するIDの児童が見つかりません。');
+                return;
+            }
+            input.value = id;
+            closeModal('qr-modal');
+            
+            if (student.status === 'out') {
+                selectedStudentId = id;
+                document.getElementById('room-modal').classList.remove('hidden');
+            } else {
+                if(confirm(`${student.name}さんを退出処理しますか？`)) {
+                    updateStatus(id, 'out');
+                }
+            }
+        }
+
+        function render() {
+            if (currentUserRole === 'admin') {
+                 renderAdminDashboard(); 
+            }
+            else if (currentUserRole === 'parent' && currentStudent) renderParentDashboard();
+            lucide.createIcons();
+        }
+
+        // Start
+        setView('home');
+
+    </script>
+</body>
+</html>
